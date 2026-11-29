@@ -30,6 +30,12 @@ class _BookScreenState extends State<BookScreen> {
   void initState() {
     super.initState();
     chapters = BookRepo.instance.cached(widget.bookId) ?? b.local;
+    // Pre-load the text while the user looks at the card → "Read" opens instantly.
+    if (chapters == null && b.inApp && b.fmt != Fmt.unknown) {
+      BookRepo.instance.load(b).then((c) {
+        if (mounted) setState(() => chapters = c);
+      }, onError: (_) {});
+    }
     // Open Library: resolve the real file in the background so "Read" is instant.
     final book = b;
     if (book.fmt == Fmt.unknown && book.iaId != null) {

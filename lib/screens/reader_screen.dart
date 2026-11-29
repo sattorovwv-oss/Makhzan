@@ -98,6 +98,8 @@ class ReaderScreen extends StatefulWidget {
 class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMixin, WidgetsBindingObserver {
   late final Book book = CatalogService.instance.byId(widget.bookId)!;
   List<BookPage>? chapters;
+  bool partial = false; // only the first chapters are here, the rest is loading
+  int? knownTotal; // total chapters when known before the full text arrives
   Object? error;
   double? loadP;
 
@@ -132,7 +134,10 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
   bool _resumed = true;
   final List<TapGestureRecognizer> _recognizers = [];
 
-  int get total => (chapters?.length ?? 0) + 1; // + title page
+  int get total => (partial ? math.max(knownTotal ?? 0, chapters?.length ?? 0) : (chapters?.length ?? 0)) + 1; // + title page
+
+  /// Chapter shown on reader page [p] (null while it is still loading).
+  BookPage? _ch(int p) => (chapters != null && p >= 1 && p - 1 < chapters!.length) ? chapters![p - 1] : null;
 
   @override
   void initState() {
@@ -184,17 +189,42 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
       error = null;
       loadP = null;
     });
+    // 1) First chapters right away (tiny file) → the book opens instantly.
+    BookRepo.instance.head(book).then((h) {
+      if (h == null || !mounted || (chapters != null && !partial)) return;
+      setState(() {
+        chapters = h.pages;
+        partial = true;
+        knownTotal = h.total;
+      });
+      final s = AppScope.read(context);
+      s.setPage(book.id, s.curPage(book.id).clamp(0, total - 1), total);
+    });
+    // 2) The whole book in the background.
     try {
       final pages = await BookRepo.instance.load(book, onProgress: (p) {
-        if (mounted) setState(() => loadP = p);
+        if (mounted && chapters == null) setState(() => loadP = p);
       });
       if (!mounted) return;
       final s = AppScope.read(context);
       final cur = s.curPage(book.id).clamp(0, pages.length);
       s.setPage(book.id, cur, pages.length + 1);
-      setState(() => chapters = pages);
+      setState(() {
+        chapters = pages;
+        partial = false;
+        knownTotal = null;
+      });
     } catch (e) {
       if (!mounted) return;
+      if (partial && e is! ExternalOnly) {
+        // Keep reading the first chapters; the rest failed (offline).
+        setState(() {
+          partial = false;
+          knownTotal = null;
+        });
+        toast(context, AppScope.read(context).t('dlFail'), icon: Icons.wifi_off_rounded);
+        return;
+      }
       if (e is ExternalOnly) {
         Navigator.of(context).pop();
         openExternal(context, e.url);
@@ -288,7 +318,8 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
   // ---------------------------------------------------------------- tts
   List<String> _ttsBlocks(int p) {
     if (p == 0) return ['${book.author}. ${book.title}.'];
-    final ch = chapters![p - 1];
+    final ch = _ch(p);
+    if (ch == null) return const [];
     return [ch.title, ...ch.blocks.map((b) => b.speakText)];
   }
 
@@ -683,8 +714,11 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
 
   int _minsLeft(int from) {
     var w = 0;
-    for (var i = math.max(1, from); i < total; i++) {
+    for (var i = math.max(1, from); i <= (chapters?.length ?? 0); i++) {
       w += RegExp(r'\S+').allMatches(chapters![i - 1].plain).length;
+    }
+    if (partial && knownTotal != null && chapters!.isNotEmpty) {
+      w = (w * knownTotal! / chapters!.length).round(); // estimate for the part still loading
     }
     return math.max(1, (w / 180).round());
   }
@@ -821,7 +855,20 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
   }
 
   Widget _chapter(AppState s, ReaderPal rp, int p, bool interactive) {
-    final ch = chapters![p - 1];
+    final ch = _ch(p);
+    if (ch == null) {
+      // This chapter is still downloading (the book opened from its first chapters).
+      return SizedBox(
+        height: MediaQuery.of(context).size.height * .5,
+        child: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5, color: kAmber)),
+            const SizedBox(height: 14),
+            Text(s.t('loading'), style: sans(size: 13, color: rp.muted)),
+          ]),
+        ),
+      );
+    }
     final hls = s.hl.where((h) => h.bid == book.id && h.page == p).toList();
     final ts = _textStyle(s, rp);
     final justify = s.rd.align == 'justify';

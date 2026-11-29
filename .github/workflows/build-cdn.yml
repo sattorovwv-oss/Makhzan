@@ -28,6 +28,8 @@ jobs:
       - run: flutter pub get
       - name: Build missing books
         run: dart run tool/build_cdn.dart
+      - name: Head files (first chapters for instant opening)
+        run: python3 tool/make_heads.py
       - name: Commit new files
         run: |
           git config user.name "github-actions[bot]"

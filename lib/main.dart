@@ -13,6 +13,7 @@ import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/search_screen.dart';
+import 'screens/splash_screen.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
@@ -49,10 +50,28 @@ class MakhzanApp extends StatelessWidget {
         title: 'Makhzan',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(dark),
-        home: const Shell(),
+        home: const _Root(),
       ),
     );
   }
+}
+
+/// Animated splash first, then the app (cross-fade).
+class _Root extends StatefulWidget {
+  const _Root();
+  @override
+  State<_Root> createState() => _RootState();
+}
+
+class _RootState extends State<_Root> {
+  bool _splashDone = false;
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 450),
+        child: _splashDone
+            ? const Shell(key: ValueKey('app'))
+            : SplashScreen(key: const ValueKey('splash'), onDone: () => setState(() => _splashDone = true)),
+      );
 }
 
 class Shell extends StatelessWidget {

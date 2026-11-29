@@ -73,6 +73,46 @@ class BookRepo {
     }
   }
 
+  /// The first chapters of a book, fetched in well under a second so the
+  /// reader can open immediately while [load] brings the rest. Returns null
+  /// when the full text is already local or no quick source exists.
+  Future<({List<BookPage> pages, int? total})?> head(Book b) async {
+    if (b.local != null || _mem.containsKey(b.id)) return null;
+    for (final keep in [true, false]) {
+      if (await (await _file(b.id, keep)).exists()) return null; // disk is fast
+    }
+    try {
+      if (b.src == Src.curated) {
+        final raw = await _fetchFirst(['${AppConfig.cdnBase}/books/${b.id}.head.json'], null, connectTimeout: 6)
+            .timeout(const Duration(seconds: 8));
+        final j = jsonDecode(utf8.decode(raw)) as Map<String, dynamic>;
+        final pages = (j['pages'] as List).map((e) => BookPage.fromJson(e as Map<String, dynamic>)).toList();
+        return pages.isEmpty ? null : (pages: pages, total: j['total'] as int?);
+      }
+      if (b.fmt == Fmt.gutenberg && b.gid != null) {
+        // Only the first ~200 KB of the plain text (HTTP Range).
+        final urls = [_csclub(b.gid!), ..._gutenbergMirrors.map((t) => t.replaceAll('{id}', '${b.gid}'))];
+        for (final u in urls) {
+          try {
+            final r = await http
+                .get(Uri.parse(u), headers: {'User-Agent': AppConfig.userAgent, 'Range': 'bytes=0-204799'})
+                .timeout(const Duration(seconds: 6));
+            if (r.statusCode != 206 && r.statusCode != 200) continue;
+            var txt = utf8.decode(r.bodyBytes, allowMalformed: true);
+            final cut = txt.lastIndexOf('\n\n');
+            if (cut > 0 && r.statusCode == 206) txt = txt.substring(0, cut);
+            var pages = await compute(parseGutenberg, txt);
+            if (r.statusCode == 206 && pages.length > 1) pages = pages.sublist(0, pages.length - 1); // last may be cut
+            if (pages.isNotEmpty) return (pages: pages, total: null);
+          } catch (_) {}
+        }
+      }
+    } catch (e) {
+      debugPrint('head(${b.id}) unavailable: $e');
+    }
+    return null;
+  }
+
   /// Returns pages of the book, from memory / disk / network.
   Future<List<BookPage>> load(Book b, {void Function(double? p)? onProgress}) {
     if (b.local != null) return SynchronousFuture(b.local!);
@@ -131,7 +171,7 @@ class BookRepo {
       case Fmt.gutenberg:
         try {
           final raw = await _fetchFirst(
-              [..._gutenbergMirrors.map((t) => t.replaceAll('{id}', '${b.gid}')), _csclub(b.gid!)], onProgress);
+              [_csclub(b.gid!), ..._gutenbergMirrors.map((t) => t.replaceAll('{id}', '${b.gid}'))], onProgress);
           return compute(parseGutenberg, utf8.decode(raw, allowMalformed: true));
         } catch (e) {
           if (b.epubUrl == null) rethrow;
