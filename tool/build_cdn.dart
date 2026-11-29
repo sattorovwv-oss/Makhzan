@@ -92,10 +92,12 @@ Future<void> main(List<String> args) async {
         List<int> bytes;
         if (local.existsSync()) {
           bytes = local.readAsBytesSync();
-        } else try {
-          bytes = await get('https://gutenberg.pglaf.org/cache/epub/$id/pg$id.txt').timeout(const Duration(minutes: 3));
-        } catch (_) {
-          bytes = await get('https://aleph.pglaf.org/cache/epub/$id/pg$id.txt').timeout(const Duration(minutes: 3));
+        } else {
+          bytes = await _firstOf([
+            'https://www.gutenberg.org/cache/epub/$id/pg$id.txt',
+            'https://gutenberg.pglaf.org/cache/epub/$id/pg$id.txt',
+            'https://aleph.pglaf.org/cache/epub/$id/pg$id.txt',
+          ]);
         }
         plain = utf8.decode(bytes, allowMalformed: true);
       } else {
@@ -120,4 +122,16 @@ Future<void> main(List<String> args) async {
       stdout.writeln('FAIL ${e.key}: $err');
     }
   }
+}
+
+Future<List<int>> _firstOf(List<String> urls) async {
+  Object? last;
+  for (final u in urls) {
+    try {
+      return await get(u).timeout(const Duration(minutes: 6));
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw Exception('all mirrors failed: $last');
 }
