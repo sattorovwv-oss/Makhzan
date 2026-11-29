@@ -5,7 +5,6 @@ import '../data/auth.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-import 'pro_screen.dart';
 
 Future<void> signInFlow(BuildContext context) async {
   final s = AppScope.read(context);
@@ -130,17 +129,11 @@ class AccountCard extends StatelessWidget {
                   Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: serif(size: 21, w: FontWeight.w700, color: p.text)),
                   const SizedBox(height: 2),
                   Text(email, maxLines: 1, overflow: TextOverflow.ellipsis, style: sans(size: 12.5, color: p.muted)),
-                  const SizedBox(height: 8),
-                  _planBadge(s, p, auth.isPro),
                 ]),
               ),
             ]),
             const SizedBox(height: 14),
             Row(children: [
-              if (!auth.isPro) ...[
-                Expanded(child: Btn(s.t('proPlan'), icon: Icons.workspace_premium_rounded, small: true, expand: true, onTap: () => openPro(context))),
-                const SizedBox(width: 10),
-              ],
               Expanded(
                 child: Btn(s.t('signOut'), icon: Icons.logout_rounded, small: true, kind: BtnKind.ghost, expand: true, onTap: () async {
                   await auth.signOut();
@@ -153,23 +146,6 @@ class AccountCard extends StatelessWidget {
       },
     );
   }
-
-  Widget _planBadge(AppState s, Pal p, bool pro) => Container(
-        height: 24,
-        padding: const EdgeInsets.symmetric(horizontal: 9),
-        decoration: BoxDecoration(
-          gradient: pro ? LinearGradient(colors: [p.accent2, p.accent]) : null,
-          color: pro ? null : p.surface2,
-          borderRadius: BorderRadius.circular(7),
-          border: pro ? null : Border.all(color: p.line),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(pro ? Icons.workspace_premium_rounded : Icons.person_outline_rounded, size: 13, color: pro ? p.onAccent : p.muted),
-          const SizedBox(width: 5),
-          Text(pro ? 'PRO' : s.t('freePlan'),
-              style: sans(size: 11.5, w: FontWeight.w700, color: pro ? p.onAccent : p.muted, spacing: pro ? 1.2 : 0)),
-        ]),
-      );
 
   Widget _avatar(Pal p, String? url, String name) {
     final letter = Container(

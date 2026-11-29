@@ -11,15 +11,13 @@ class Profile {
   final String fullName;
   final String email;
   final String? avatarUrl;
-  final bool isPro;
-  const Profile({required this.id, required this.fullName, required this.email, this.avatarUrl, this.isPro = false});
+  const Profile({required this.id, required this.fullName, required this.email, this.avatarUrl});
 
   factory Profile.fromRow(Map<String, dynamic> r) => Profile(
         id: r['id'].toString(),
         fullName: (r['full_name'] ?? '').toString(),
         email: (r['email'] ?? '').toString(),
         avatarUrl: r['avatar_url']?.toString(),
-        isPro: r['is_pro'] == true,
       );
 }
 
@@ -46,7 +44,6 @@ class AuthService extends ChangeNotifier {
 
   User? get user => AppConfig.hasSupabase ? _db.auth.currentUser : null;
   bool get signedIn => user != null;
-  bool get isPro => profile?.isPro ?? false;
 
   Future<void> init() async {
     _sub = _db.auth.onAuthStateChange.listen((s) {
@@ -133,8 +130,7 @@ class AuthService extends ChangeNotifier {
     if (!ok) throw const AuthException('unknown', 'browser not opened');
   }
 
-  /// Creates / updates the user's row. `is_pro` is never written from the
-  /// client — it is set server-side after a verified purchase.
+  /// Creates / updates the user's row.
   Future<void> _upsertProfile(User u, {String? name, String? email, String? avatar}) async {
     final meta = u.userMetadata ?? const {};
     final row = {
@@ -163,7 +159,7 @@ class AuthService extends ChangeNotifier {
     try {
       final r = await _db
           .from(AppConfig.profilesTable)
-          .select('id, full_name, email, avatar_url, is_pro')
+          .select('id, full_name, email, avatar_url')
           .eq('id', u.id)
           .maybeSingle()
           .timeout(const Duration(seconds: 10));

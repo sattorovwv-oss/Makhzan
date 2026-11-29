@@ -7,7 +7,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config.dart';
 import 'data/ads.dart';
 import 'data/auth.dart';
-import 'data/billing.dart';
 import 'data/catalog.dart';
 import 'data/sources.dart';
 import 'screens/home_screen.dart';
@@ -28,7 +27,6 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('Supabase init failed (app continues offline): $e');
   }
-  await BillingService.instance.init();
   AdsService.instance.init(); // Yandex Mobile Ads (non-blocking)
   final state = AppState();
   await state.load();

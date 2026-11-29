@@ -19,13 +19,6 @@ class AppConfig {
   /// The same ID must be set in Supabase → Auth → Providers → Google.
   static const googleServerClientId = '287853221674-bdt61s7d39uo8bfntucabprmr85vno8l.apps.googleusercontent.com';
 
-  /// Google Play Billing subscription product IDs (create them in Play Console).
-  static const proProductIds = {'makhzan_pro_monthly', 'makhzan_pro_yearly'};
-
-  /// Supabase Edge Function that verifies a Play purchase token and sets
-  /// profiles.is_pro = true (see supabase/functions/verify-purchase).
-  static const verifyPurchaseFunction = 'verify-purchase';
-
   /// Pre-parsed texts + real covers of the built-in catalog (cdn/ folder of
   /// the GitHub repo, served worldwide by jsDelivr — fast and cached).
   static const cdnBase = 'https://cdn.jsdelivr.net/gh/sattorovwv-oss/Makhzan@main/cdn';
@@ -33,6 +26,9 @@ class AppConfig {
   /// Deep link for the browser-based Google sign-in fallback.
   /// Add it in Supabase → Authentication → URL Configuration → Redirect URLs.
   static const authRedirect = 'tj.makhzan.makhzan://login-callback';
+
+  /// Supabase Edge Function that turns text into neural speech (Azure Speech).
+  static const ttsFunction = 'tts';
 
   static bool get hasSupabase => supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
 

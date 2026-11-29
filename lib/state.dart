@@ -21,8 +21,9 @@ class ReaderSettings {
   double lh;
   String font;
   String align;
-  ReaderSettings({this.theme = 'oled', this.size = 18, this.lh = 1.7, this.font = 'serif', this.align = 'justify'});
-  Map<String, dynamic> toJson() => {'theme': theme, 'size': size, 'lh': lh, 'font': font, 'align': align};
+  String voice; // 'm' | 'f' — read-aloud voice
+  ReaderSettings({this.theme = 'oled', this.size = 18, this.lh = 1.7, this.font = 'serif', this.align = 'justify', this.voice = 'm'});
+  Map<String, dynamic> toJson() => {'theme': theme, 'size': size, 'lh': lh, 'font': font, 'align': align, 'voice': voice};
   factory ReaderSettings.fromJson(Map<String, dynamic>? j) => j == null
       ? ReaderSettings()
       : ReaderSettings(
@@ -31,6 +32,7 @@ class ReaderSettings {
           lh: (j['lh'] ?? 1.7).toDouble(),
           font: j['font'] ?? 'serif',
           align: j['align'] ?? 'justify',
+          voice: j['voice'] == 'f' ? 'f' : 'm',
         );
 }
 

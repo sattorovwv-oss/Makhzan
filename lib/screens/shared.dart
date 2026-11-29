@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../data/auth.dart';
 import '../data/models.dart';
 import '../data/repo.dart';
 import '../data/sources.dart';
@@ -32,9 +31,6 @@ Future<void> openExternal(BuildContext context, String url) async {
 /// externally (after checking archive.org for real files).
 Future<void> openReader(BuildContext context, Book b, {int? page}) async {
   final s = AppScope.read(context);
-  if (b.isRare && !AuthService.instance.isPro) {
-    return requireAccess(context, b, AccessKind.rare, () => openReader(context, b, page: page));
-  }
   CatalogService.instance.register(b);
   s.remember(b);
   if (b.fmt == Fmt.pdf && b.pdfUrl != null) {
@@ -64,10 +60,8 @@ Future<void> startDownload(BuildContext context, Book b) async {
     if (context.mounted) toast(context, s.t('dlRemoved'), icon: Icons.delete_outline_rounded);
     return;
   }
-  if (!AuthService.instance.isPro) {
-    return requireAccess(context, b, AccessKind.download, () => _download(context, b));
-  }
-  return _download(context, b);
+  // Free app: an ad first, then the download (or the download anyway if the ad fails).
+  return downloadWithAd(context, () => _download(context, b));
 }
 
 Future<void> _download(BuildContext context, Book b) async {

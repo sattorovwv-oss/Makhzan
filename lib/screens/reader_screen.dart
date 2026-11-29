@@ -1,13 +1,17 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../data/models.dart';
+import '../data/neural_tts.dart';
 import '../data/repo.dart';
 import '../data/sources.dart';
 import '../state.dart';
@@ -110,11 +114,18 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
   String _sel = '';
   int _selKey = 0;
 
-  // tts
+  // read aloud: neural voices (Azure via Supabase) with device TTS fallback
   final FlutterTts _tts = FlutterTts();
+  final AudioPlayer _player = AudioPlayer();
+  StreamSubscription<ProcessingState>? _playerSub;
   bool ttsOn = false, ttsPaused = false;
-  int ttsIdx = 0;
+  int ttsIdx = 0; // paragraph being read (0 = chapter title)
   double ttsRate = 1;
+  List<(int, String)> _units = []; // (paragraph, sentence chunk)
+  int _unit = 0;
+  int _ttsGen = 0; // invalidates stale async callbacks
+  bool _usingDevice = false; // current chunk is read by flutter_tts
+  final Map<String, Future<File?>> _audio = {};
   final Map<int, GlobalKey> _blockKeys = {};
 
   Timer? _timer;
@@ -132,12 +143,15 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
       if (_resumed && mounted && chapters != null) AppScope.read(context).addReadingTime(1 / 6);
     });
     _tts.setCompletionHandler(() {
-      if (ttsOn && !ttsPaused) _speak(ttsIdx + 1);
+      if (ttsOn && !ttsPaused && _usingDevice) _speakUnit(_unit + 1);
     });
     _tts.setErrorHandler((_) {
-      if (!mounted) return;
+      if (!mounted || !_usingDevice) return;
       setState(() => ttsOn = false);
       toast(context, AppScope.read(context).t('ttsNA'), icon: Icons.info_outline_rounded);
+    });
+    _playerSub = _player.processingStateStream.listen((st) {
+      if (st == ProcessingState.completed && ttsOn && !ttsPaused && !_usingDevice) _speakUnit(_unit + 1);
     });
     flip.addStatusListener((st) {
       if (st == AnimationStatus.completed || st == AnimationStatus.dismissed) {
@@ -153,7 +167,10 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _ttsGen++;
     _tts.stop();
+    _playerSub?.cancel();
+    _player.dispose();
     flip.dispose();
     _scroll.dispose();
     for (final r in _recognizers) {
@@ -204,10 +221,7 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
     _scroll = ScrollController();
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     _blockKeys.clear();
-    if (ttsOn && !fromTts) {
-      ttsIdx = 0;
-      if (!ttsPaused) _speak(0);
-    }
+    if (ttsOn && !fromTts) _restartTtsForPage();
     if (animate) {
       flip.duration = Duration(milliseconds: _flipNext ? 720 : 620);
       flip.forward(from: 0);
@@ -256,10 +270,7 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
       flip.duration = const Duration(milliseconds: 420);
       flip.forward();
       HapticFeedback.lightImpact();
-      if (ttsOn) {
-        ttsIdx = 0;
-        if (!ttsPaused) _speak(0);
-      }
+      if (ttsOn) _restartTtsForPage();
     } else {
       // cancel: go back
       final back = _fromPage!;
@@ -275,57 +286,176 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
   }
 
   // ---------------------------------------------------------------- tts
-  String _ttsLang() => book.lang == 'en' ? 'en-US' : 'ru-RU';
-
   List<String> _ttsBlocks(int p) {
     if (p == 0) return ['${book.author}. ${book.title}.'];
     final ch = chapters![p - 1];
     return [ch.title, ...ch.blocks.map((b) => b.speakText)];
   }
 
+  bool get _male => AppScope.read(context).rd.voice != 'f';
+
+  void _buildUnits(int p) {
+    final blocks = _ttsBlocks(p);
+    _units = [
+      for (var i = 0; i < blocks.length; i++)
+        for (final c in splitForSpeech(blocks[i])) (i, c),
+    ];
+  }
+
+  /// Voice + text actually sent to the speech engine for one chunk.
+  (NeuralVoice, String, SpeechLang) _voiceFor(String text) {
+    final lang = detectSpeechLang(text);
+    final voice = lang == SpeechLang.en
+        ? (_male ? NeuralVoice.enMale : NeuralVoice.enFemale)
+        : (_male ? NeuralVoice.ruMale : NeuralVoice.ruFemale);
+    return (voice, lang == SpeechLang.tg ? normalizeTajik(text) : text, lang);
+  }
+
+  /// Neural audio for unit [u] of page [p] (cached; null → use device TTS).
+  Future<File?> _audioFor(int p, int u) {
+    if (u >= _units.length) return Future.value(null);
+    final (voice, text, _) = _voiceFor(_units[u].$2);
+    final key = '$p|$u|${voice.id}';
+    return _audio[key] ??= () async {
+      try {
+        final bytes = await NeuralTts.instance.synthesize(text, voice);
+        final f = File('${(await getTemporaryDirectory()).path}/tts_${book.id.hashCode.abs()}_${key.hashCode.abs()}.mp3');
+        await f.writeAsBytes(bytes, flush: true);
+        return f;
+      } catch (e) {
+        debugPrint('Neural TTS unavailable, device voice used: $e');
+        return null;
+      }
+    }();
+  }
+
   Future<void> _startTts() async {
-    final s = AppScope.read(context);
-    try {
-      final ok = await _tts.isLanguageAvailable(_ttsLang());
-      await _tts.setLanguage(ok == true ? _ttsLang() : 'en-US');
-      await _tts.setSpeechRate(.5 * ttsRate);
-    } catch (_) {
-      if (mounted) toast(context, s.t('ttsNA'), icon: Icons.info_outline_rounded);
-      return;
-    }
+    _buildUnits(page);
     setState(() {
       ttsOn = true;
       ttsPaused = false;
-      ttsIdx = 0;
     });
-    _speak(0);
+    _speakUnit(0);
   }
 
-  Future<void> _speak(int i) async {
-    if (!mounted || chapters == null) return;
-    final arr = _ttsBlocks(page);
-    if (i >= arr.length) {
+  void _restartTtsForPage() {
+    _buildUnits(page);
+    _unit = 0;
+    ttsIdx = 0;
+    if (!ttsPaused) _speakUnit(0);
+  }
+
+  Future<void> _speakUnit(int u) async {
+    if (!mounted || chapters == null || !ttsOn) return;
+    final gen = ++_ttsGen;
+    await _player.stop();
+    await _tts.stop();
+    if (u >= _units.length) {
       if (page < total - 1) {
         _goto(page + 1, fromTts: true);
-        ttsIdx = 0;
-        Future.delayed(const Duration(milliseconds: 500), () {
-          if (ttsOn && !ttsPaused) _speak(0);
+        _buildUnits(page);
+        Future.delayed(const Duration(milliseconds: 450), () {
+          if (gen == _ttsGen && ttsOn && !ttsPaused) _speakUnit(0);
         });
       } else {
         _stopTts();
       }
       return;
     }
-    setState(() => ttsIdx = i);
-    final key = _blockKeys[i - 1];
-    if (key?.currentContext != null) {
-      Scrollable.ensureVisible(key!.currentContext!, alignment: .3, duration: const Duration(milliseconds: 400));
+    _unit = u;
+    final para = _units[u].$1;
+    if (para != ttsIdx || u == 0) {
+      setState(() => ttsIdx = para);
+      final key = _blockKeys[para - 1];
+      if (key?.currentContext != null) {
+        Scrollable.ensureVisible(key!.currentContext!, alignment: .3, duration: const Duration(milliseconds: 400));
+      }
     }
-    await _tts.stop();
-    await _tts.speak(arr[i]);
+    final p = page;
+    final file = await _audioFor(p, u);
+    // Pre-fetch the next chunks while this one plays → no pauses.
+    _audioFor(p, u + 1);
+    _audioFor(p, u + 2);
+    if (gen != _ttsGen || !ttsOn || ttsPaused || !mounted) return;
+    if (file != null) {
+      _usingDevice = false;
+      try {
+        await _player.setFilePath(file.path);
+        await _player.setSpeed(ttsRate);
+        if (gen == _ttsGen && ttsOn && !ttsPaused) _player.play();
+        if (mounted) setState(() {});
+        return;
+      } catch (e) {
+        debugPrint('Audio playback failed: $e');
+      }
+    }
+    // Fallback: device voice (flutter_tts).
+    _usingDevice = true;
+    if (mounted) setState(() {});
+    final (_, text, lang) = _voiceFor(_units[u].$2);
+    try {
+      final want = lang == SpeechLang.en ? 'en-US' : 'ru-RU';
+      final ok = await _tts.isLanguageAvailable(want);
+      await _tts.setLanguage(ok == true ? want : 'en-US');
+      await _tts.setSpeechRate(.5 * ttsRate);
+      if (gen == _ttsGen && ttsOn && !ttsPaused) await _tts.speak(text);
+    } catch (_) {
+      if (mounted) toast(context, AppScope.read(context).t('ttsNA'), icon: Icons.info_outline_rounded);
+      _stopTts();
+    }
+  }
+
+  void _pauseTts() {
+    _ttsGen++;
+    _player.pause();
+    _tts.stop();
+    setState(() => ttsPaused = true);
+  }
+
+  void _resumeTts() {
+    setState(() => ttsPaused = false);
+    if (!_usingDevice && _player.processingState == ProcessingState.ready) {
+      _ttsGen++;
+      _player.play();
+    } else {
+      _speakUnit(_unit);
+    }
+  }
+
+  /// Jump to the previous / next paragraph.
+  void _skipParagraph(int dir) {
+    if (_units.isEmpty) return;
+    final target = (ttsIdx + dir).clamp(0, 1 << 20);
+    final i = _units.indexWhere((x) => x.$1 >= target);
+    ttsPaused = false;
+    if (dir > 0 && i < 0) {
+      _speakUnit(_units.length); // → next page
+    } else {
+      _speakUnit(i < 0 ? 0 : i);
+    }
+  }
+
+  Future<void> _setRate(double r) async {
+    setState(() => ttsRate = r);
+    await _player.setSpeed(r);
+    if (_usingDevice && ttsOn && !ttsPaused) {
+      await _tts.setSpeechRate(.5 * r);
+      _speakUnit(_unit);
+    }
+  }
+
+  void _setVoice(String v) {
+    final s = AppScope.read(context);
+    if (s.rd.voice == v) return;
+    s.rd.voice = v;
+    s.save();
+    _audio.clear();
+    if (ttsOn && !ttsPaused) _speakUnit(_unit);
   }
 
   void _stopTts() {
+    _ttsGen++;
+    _player.stop();
     _tts.stop();
     if (mounted) setState(() => ttsOn = false);
   }
@@ -867,55 +997,69 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
 
   Widget _ttsBar(AppState s, ReaderPal rp, int p) {
     final cnt = _ttsBlocks(p).length;
+    Widget round(IconData ic, VoidCallback onTap, {bool big = false}) => GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: big ? 44 : 36,
+            height: big ? 44 : 36,
+            decoration: BoxDecoration(color: big ? kAmber : rp.bg, shape: BoxShape.circle, border: big ? null : Border.all(color: rp.line)),
+            child: Icon(ic, size: big ? 24 : 20, color: big ? const Color(0xFF17130A) : rp.text),
+          ),
+        );
+    Widget chip(String label, bool on, VoidCallback onTap) => GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            height: 28,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? kAmber : rp.bg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: on ? kAmber : rp.line),
+            ),
+            child: Text(label, style: sans(size: 12, w: FontWeight.w600, color: on ? const Color(0xFF17130A) : rp.text)),
+          ),
+        );
+    final voice = s.rd.voice == 'f' ? 'f' : 'm';
     return Container(
       margin: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-      padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
-      decoration: BoxDecoration(color: rp.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: rp.line)),
-      child: Row(children: [
-        GestureDetector(
-          onTap: () {
-            if (ttsPaused) {
-              setState(() => ttsPaused = false);
-              _speak(ttsIdx);
-            } else {
-              _tts.stop();
-              setState(() => ttsPaused = true);
-            }
-          },
-          child: Container(
-            width: 38,
-            height: 38,
-            decoration: const BoxDecoration(color: kAmber, shape: BoxShape.circle),
-            child: Icon(ttsPaused ? Icons.play_arrow_rounded : Icons.pause_rounded, color: const Color(0xFF17130A)),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Text(s.t('readingAloud'), style: sans(size: 13, w: FontWeight.w600, color: rp.text)),
-              if (!ttsPaused) const Padding(padding: EdgeInsets.only(left: 8), child: _Wave()),
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      decoration: BoxDecoration(color: rp.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: rp.line)),
+      child: Column(children: [
+        Row(children: [
+          round(Icons.skip_previous_rounded, () => _skipParagraph(-1)),
+          const SizedBox(width: 8),
+          round(ttsPaused ? Icons.play_arrow_rounded : Icons.pause_rounded, () => ttsPaused ? _resumeTts() : _pauseTts(), big: true),
+          const SizedBox(width: 8),
+          round(Icons.skip_next_rounded, () => _skipParagraph(1)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Flexible(
+                  child: Text(s.t('readingAloud'),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: sans(size: 13, w: FontWeight.w600, color: rp.text)),
+                ),
+                if (!ttsPaused) const Padding(padding: EdgeInsets.only(left: 8), child: _Wave()),
+              ]),
+              Text('${s.t('paragraph')} ${math.min(ttsIdx + 1, cnt)} / $cnt · ${_usingDevice ? s.t('voiceDevice') : s.t('voiceNeural')}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: sans(size: 11, color: rp.muted)),
             ]),
-            Text('${s.t('paragraph')} ${math.min(ttsIdx + 1, cnt)} / $cnt', style: sans(size: 11.5, color: rp.muted)),
-          ]),
-        ),
-        GestureDetector(
-          onTap: () async {
-            const rates = [0.8, 1.0, 1.25, 1.5];
-            ttsRate = rates[(rates.indexOf(ttsRate) + 1) % rates.length];
-            await _tts.setSpeechRate(.5 * ttsRate);
-            setState(() {});
-            if (!ttsPaused) _speak(ttsIdx);
-          },
-          child: Container(
-            height: 30,
-            padding: const EdgeInsets.symmetric(horizontal: 9),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: rp.bg, borderRadius: BorderRadius.circular(7), border: Border.all(color: rp.line)),
-            child: Text('$ttsRate×', style: sans(size: 12, w: FontWeight.w600, color: rp.text)),
           ),
-        ),
-        IconButton(onPressed: _stopTts, icon: Icon(Icons.close_rounded, size: 18, color: rp.text)),
+          IconButton(onPressed: _stopTts, icon: Icon(Icons.close_rounded, size: 18, color: rp.text)),
+        ]),
+        const SizedBox(height: 8),
+        Row(children: [
+          chip(s.t('voiceMale'), voice == 'm', () => _setVoice('m')),
+          const SizedBox(width: 6),
+          chip(s.t('voiceFemale'), voice == 'f', () => _setVoice('f')),
+          const Spacer(),
+          for (final r in const [0.8, 1.0, 1.2, 1.5]) ...[
+            chip('${r}x'.replaceAll('.0x', '.0x'), ttsRate == r, () => _setRate(r)),
+            if (r != 1.5) const SizedBox(width: 4),
+          ],
+        ]),
       ]),
     );
   }

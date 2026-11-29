@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../data/auth.dart';
 import '../data/models.dart';
 import '../data/repo.dart';
 import '../data/sources.dart';
@@ -234,8 +233,6 @@ class _BookScreenState extends State<BookScreen> {
                             )
                           : Stack(alignment: Alignment.center, children: [
                               Icon(dl ? Icons.download_done_rounded : Icons.download_rounded, color: dl ? p.accent : p.text),
-                              if (!dl && !AuthService.instance.isPro)
-                                Positioned(right: 9, bottom: 9, child: Icon(Icons.lock_rounded, size: 13, color: p.accent)),
                             ]),
                     ),
                   ),
