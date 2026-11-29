@@ -131,7 +131,7 @@ class BookRepo {
       case Fmt.gutenberg:
         try {
           final raw = await _fetchFirst(
-              _gutenbergMirrors.map((t) => t.replaceAll('{id}', '${b.gid}')).toList(), onProgress);
+              [..._gutenbergMirrors.map((t) => t.replaceAll('{id}', '${b.gid}')), _csclub(b.gid!)], onProgress);
           return compute(parseGutenberg, utf8.decode(raw, allowMalformed: true));
         } catch (e) {
           if (b.epubUrl == null) rethrow;
@@ -222,6 +222,13 @@ class BookRepo {
     }
     throw lastErr ?? const HttpException('unreachable');
   }
+}
+
+/// University of Waterloo Gutenberg mirror (fast, reliable for big files).
+String _csclub(int id) {
+  final d = '$id';
+  final dirs = d.length == 1 ? '0' : d.substring(0, d.length - 1).split('').join('/');
+  return 'https://mirror.csclub.uwaterloo.ca/gutenberg/$dirs/$id/$id-0.txt';
 }
 
 List<BookPage> _decode(String s) =>

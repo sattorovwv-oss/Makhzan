@@ -97,6 +97,7 @@ Future<void> main(List<String> args) async {
             'https://www.gutenberg.org/cache/epub/$id/pg$id.txt',
             'https://gutenberg.pglaf.org/cache/epub/$id/pg$id.txt',
             'https://aleph.pglaf.org/cache/epub/$id/pg$id.txt',
+            'https://mirror.csclub.uwaterloo.ca/gutenberg/${'$id'.length == 1 ? '0' : '$id'.substring(0, '$id'.length - 1).split('').join('/')}/$id/$id-0.txt',
           ]);
         }
         plain = utf8.decode(bytes, allowMalformed: true);
