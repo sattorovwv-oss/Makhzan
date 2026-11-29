@@ -17,7 +17,7 @@ class AppConfig {
 
   /// Web OAuth client ID (Google Cloud → Credentials → "Web application").
   /// The same ID must be set in Supabase → Auth → Providers → Google.
-  static const googleServerClientId = '287853221674-bdt61s7d39uo8bfntucabprmr85vno8l.apps.googleusercontent.com';
+  static const googleServerClientId = '287853221674-bdt61s7d39uo8bfntueabprmr85vno8l.apps.googleusercontent.com';
 
   /// Pre-parsed texts + real covers of the built-in catalog (cdn/ folder of
   /// the GitHub repo, served worldwide by jsDelivr — fast and cached).

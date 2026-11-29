@@ -120,6 +120,9 @@ class AuthService extends ChangeNotifier {
   /// Google sign-in in the browser (Supabase OAuth). The session comes back
   /// through the deep link [AppConfig.authRedirect]; onAuthStateChange then
   /// creates the profile row.
+  /// Google sign-in in the browser, started explicitly by the user.
+  Future<void> signInWithBrowser() => _browserSignIn();
+
   Future<void> _browserSignIn() async {
     final ok = await _db.auth.signInWithOAuth(
       OAuthProvider.google,

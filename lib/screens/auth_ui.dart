@@ -15,9 +15,32 @@ Future<void> signInFlow(BuildContext context) async {
     if (context.mounted) toast(context, s.t('welcome', [name.isEmpty ? s.t('reader') : name.split(' ').first]), icon: Icons.waving_hand_rounded);
   } on AuthException catch (e) {
     if (!context.mounted) return;
-    final k = switch (e.code) { 'cancelled' => 'authCancelled', 'network' => 'authNetwork', 'config' => 'authConfig', _ => 'authFail' };
-    toast(context, s.t(k), icon: e.code == 'cancelled' ? Icons.close_rounded : Icons.error_outline_rounded);
     debugPrint('Google sign-in failed: $e');
+    if (e.code == 'network') {
+      toast(context, s.t('authNetwork'), icon: Icons.wifi_off_rounded);
+      return;
+    }
+    // Native sign-in did not finish ("cancelled" is also what Android reports
+    // when the app's OAuth client / SHA-1 is not set up) → offer the browser.
+    final go = await showSheet<bool>(context, (c) {
+      final p = Pal.of(c);
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SheetTitle(s.t('authRetryTitle'), sub: s.t('authRetrySub')),
+        const SizedBox(height: 20),
+        Btn(s.t('authBrowser'), icon: Icons.open_in_browser_rounded, large: true, expand: true, onTap: () => Navigator.pop(c, true)),
+        const SizedBox(height: 10),
+        TextButton(
+          onPressed: () => Navigator.pop(c, false),
+          child: Text(s.t('cancel'), style: sans(size: 14, w: FontWeight.w600, color: p.muted)),
+        ),
+      ]);
+    });
+    if (go != true || !context.mounted) return;
+    try {
+      await AuthService.instance.signInWithBrowser();
+    } catch (err) {
+      if (context.mounted) toast(context, s.t('authFail'), icon: Icons.error_outline_rounded);
+    }
   }
 }
 
