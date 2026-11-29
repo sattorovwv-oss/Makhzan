@@ -14,4 +14,5 @@ APK собирается автоматически через GitHub Actions (�
 
 ## Настройка бэкенда
 - `supabase/schema.sql` — таблицы и RLS
-- `supabase/functions/verify-purchase` — проверка покупок Google Play
+- `supabase/functions/tts` — нейроозвучка (ElevenLabs + кэш в Storage `tts-cache`):
+  `supabase secrets set ELEVENLABS_API_KEY=...` и `supabase functions deploy tts --no-verify-jwt`

@@ -92,9 +92,9 @@ List<String> splitForSpeech(String text, {int max = 420}) {
   return out;
 }
 
-/// Neural speech through the official Microsoft Azure Speech service, called
-/// via the Supabase Edge Function `tts` (supabase/functions/tts) so the Azure
-/// key never ships inside the app. Returns MP3 bytes for one chunk of text.
+/// Neural speech through the Supabase Edge Function `tts`
+/// (supabase/functions/tts → ElevenLabs + Storage cache), so no API key
+/// ships inside the app. Returns MP3 bytes for one chunk of text.
 /// When the function is not deployed / offline, callers fall back to the
 /// device TTS (flutter_tts).
 class NeuralTts {
