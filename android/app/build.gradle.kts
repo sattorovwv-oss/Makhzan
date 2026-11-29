@@ -25,11 +25,23 @@ android {
         versionName = flutter.versionName
     }
 
+    // Release signing with an explicit keystore so the SHA-1 never changes
+    // (Google Sign-In checks it). CI passes the path/passwords via env
+    // (secret ANDROID_KEYSTORE_BASE64); locally ~/.android/debug.keystore is used.
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("MAKHZAN_KEYSTORE_PATH")
+                ?: "${System.getProperty("user.home")}/.android/debug.keystore"
+            storeFile = file(ksPath)
+            storePassword = System.getenv("MAKHZAN_KEYSTORE_PASSWORD") ?: "android"
+            keyAlias = System.getenv("MAKHZAN_KEY_ALIAS") ?: "androiddebugkey"
+            keyPassword = System.getenv("MAKHZAN_KEY_PASSWORD") ?: "android"
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }
