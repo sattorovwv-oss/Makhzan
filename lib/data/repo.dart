@@ -103,6 +103,16 @@ class BookRepo {
   }
 
   Future<List<BookPage>> _fetchPages(Book b, void Function(double? p)? onProgress) async {
+    // Built-in books: ready-parsed JSON from the CDN (fast), originals as fallback.
+    if (b.src == Src.curated && b.local == null) {
+      try {
+        final raw = await _fetchFirst(['${AppConfig.cdnBase}/books/${b.id}.json'], onProgress, connectTimeout: 8);
+        final pages = await compute(_decode, utf8.decode(raw));
+        if (pages.isNotEmpty) return pages;
+      } catch (e) {
+        debugPrint('CDN miss for ${b.id}: $e');
+      }
+    }
     // Open Library items: find a real file first.
     if (b.fmt == Fmt.unknown && b.iaId != null) {
       final f = await ArchiveOrg.files(b.iaId!);
@@ -133,7 +143,7 @@ class BookRepo {
         final n = b.libru!.length;
         for (var i = 0; i < n; i++) {
           final raw = await _fetchFirst(['http://az.lib.ru/${b.libru![i]}.shtml'],
-              (p) => onProgress?.call(((p ?? 0.5) + i) / n));
+              (p) => onProgress?.call(p != null && p >= 0 ? (p + i) / n : p));
           parts.add(raw.isEmpty ? '' : libruToPlain(decodeCp1251(raw)));
         }
         return compute(parseGutenberg, parts.join('\n\n'));
@@ -186,13 +196,13 @@ class BookRepo {
   }
 
   /// Downloads the first URL that answers 200, reporting progress.
-  Future<Uint8List> _fetchFirst(List<String> urls, void Function(double? p)? onProgress) async {
+  Future<Uint8List> _fetchFirst(List<String> urls, void Function(double? p)? onProgress, {int connectTimeout = 20}) async {
     Object? lastErr;
     for (final url in urls) {
       final client = http.Client();
       try {
         final req = http.Request('GET', Uri.parse(url))..headers['User-Agent'] = AppConfig.userAgent;
-        final res = await client.send(req).timeout(const Duration(seconds: 20));
+        final res = await client.send(req).timeout(Duration(seconds: connectTimeout));
         if (res.statusCode != 200) {
           lastErr = HttpException('HTTP ${res.statusCode}');
           continue;
@@ -201,7 +211,7 @@ class BookRepo {
         final bytes = BytesBuilder(copy: false);
         await for (final chunk in res.stream.timeout(const Duration(seconds: 30))) {
           bytes.add(chunk);
-          onProgress?.call(total != null && total > 0 ? bytes.length / total : null);
+          onProgress?.call(total != null && total > 0 ? bytes.length / total : -bytes.length.toDouble());
         }
         return bytes.takeBytes();
       } catch (e) {

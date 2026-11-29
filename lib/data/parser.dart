@@ -15,6 +15,7 @@ final _romanWord = RegExp(r'^[IVXLC]+[.:]?$');
 final _frontRe = RegExp(r"^(((TRANSLATOR|AUTHOR)[’']S )?(PREFACE|Preface|FOREWORD|Foreword)|INTRODUCTION|Introduction|ПРЕДИСЛОВИЕ|Предисловие|PROLOGUE|Prologue|ПРОЛОГ|Пролог)\b");
 final _stopRe = RegExp(r'^(Комментари|КОММЕНТАРИ|Примечани|ПРИМЕЧАНИ|Приложени|ПРИЛОЖЕНИ|Воспроизводится по изданию|Источник текста)');
 const kHead = '';
+final _editorialRe = RegExp(r'^(Предисловие к (электронному|[^ ]+ том)|Редакционн|От редакции|Указатель|Варианты|Список сокращений)', caseSensitive: false);
 final _tocLine = RegExp(r'\s{3,}\d+$');
 
 bool _headLine(String h) {
@@ -101,7 +102,7 @@ List<BookPage> parseGutenberg(String raw) {
     final lines = paras[i];
     final explicit = lines.first.startsWith(kHead);
     final stopLine = lines.first.replaceAll(kHead, '').trim();
-    if (chapters.length >= 2 && (explicit || _isHeading(lines) || lines.length == 1) && _stopRe.hasMatch(stopLine)) break;
+    if (chapters.length >= 2 && i > paras.length * 0.5 && (explicit || _isHeading(lines) || lines.length == 1) && _stopRe.hasMatch(stopLine)) break;
     if (_isHeading(lines)) {
       chapters.add(cur);
       final h1 = _nice(explicit ? lines.join(' ').replaceAll(kHead, '') : lines[0]);
@@ -177,6 +178,9 @@ List<BookPage> parseGutenberg(String raw) {
   }
   if (merged.isEmpty) return [];
 
+  // Editors' apparatus of academic editions (lib.ru) is not part of the work.
+  merged.removeWhere((c) => _editorialRe.hasMatch(c.title));
+  if (merged.isEmpty) return [];
   final hasHeadings = merged.any((c) => c.title.isNotEmpty);
   final out = <BookPage>[];
   var n = 0;

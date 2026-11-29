@@ -11,6 +11,7 @@ Future<void> signInFlow(BuildContext context) async {
   final s = AppScope.read(context);
   try {
     await AuthService.instance.signInWithGoogle();
+    if (!AuthService.instance.signedIn) return; // browser flow finishes via deep link
     final name = AuthService.instance.profile?.fullName ?? '';
     if (context.mounted) toast(context, s.t('welcome', [name.isEmpty ? s.t('reader') : name.split(' ').first]), icon: Icons.waving_hand_rounded);
   } on AuthException catch (e) {

@@ -36,6 +36,10 @@ const _entities = {
 
 String decodeEntities(String s) {
   _entities.forEach((k, v) => s = s.replaceAll(k, v));
+  // Latin letters with diacritics (&ecirc; &eacute; &agrave; &ouml; …).
+  const marks = {'acute': '́', 'grave': '̀', 'circ': '̂', 'uml': '̈', 'tilde': '̃', 'cedil': '̧', 'ring': '̊'};
+  s = s.replaceAllMapped(RegExp(r'&([A-Za-z])(acute|grave|circ|uml|tilde|cedil|ring);'), (m) => '${m[1]}${marks[m[2]]}');
+  s = s.replaceAll('&szlig;', 'ß').replaceAll('&aelig;', 'æ').replaceAll('&oelig;', 'œ').replaceAll('&laquo', '«').replaceAll('&raquo', '»');
   s = s.replaceAllMapped(RegExp(r'&#x([0-9a-fA-F]+);'), (m) => String.fromCharCode(int.parse(m[1]!, radix: 16)));
   return s.replaceAllMapped(RegExp(r'&#(\d+);'), (m) => String.fromCharCode(int.parse(m[1]!)));
 }
@@ -57,8 +61,18 @@ String libruToPlain(String html) {
   final cut = html.indexOf('Section Ends');
   if (cut > 0) html = html.substring(0, cut);
 
+  // Variant: plain text where every line is its own <dd> and paragraphs are
+  // marked by indentation → treat like the <pre> format.
+  final ddLines = RegExp(r'<dd>&nbsp;&nbsp;[ \t]{3,}\S').allMatches(html).length > 20;
+  if (ddLines) {
+    html = html
+        .replaceAllMapped(RegExp(r'<h\d[^>]*>([\s\S]*?)</h\d>', caseSensitive: false),
+            (m) => '\n\n${m[1]!.replaceAll(RegExp(r'<[^>]+>'), '').trim()}\n\n')
+        .replaceAll(RegExp(r'<dd>&nbsp;&nbsp;', caseSensitive: false), '');
+  }
+
   String out;
-  if (html.contains('<pre>') && !html.contains('<dd>')) {
+  if (ddLines || (html.contains('<pre>') && !html.contains('<dd>'))) {
     // Old lib.ru plain-text format.
     out = html.replaceAll(RegExp(r'</?pre>'), '\n').replaceAll(RegExp(r'<[^>]+>'), '');
     out = decodeEntities(out);
@@ -76,7 +90,18 @@ String libruToPlain(String html) {
   } else {
     out = htmlToPlain(html);
   }
+  out = _cutNotes(out);
   return _dashes(out.replaceAll(RegExp(r'\{\d+\}'), ''));
+}
+
+/// Drops editors' commentary at the end of one lib.ru page (each volume of a
+/// multi-volume book has its own), keeping the work itself.
+String _cutNotes(String t) {
+  final re = RegExp(r'^\s*?(Комментари|КОММЕНТАРИ|Примечани|ПРИМЕЧАНИ|Воспроизводится по изданию)', multiLine: true);
+  for (final m in re.allMatches(t)) {
+    if (m.start > t.length * 0.5) return t.substring(0, m.start);
+  }
+  return t;
 }
 
 /// Generic HTML → plain text. Headings become explicit [kHead] paragraphs.

@@ -12,7 +12,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/cover.dart';
 import 'book_screen.dart';
-import 'pro_screen.dart';
+import 'access.dart';
 import 'reader_screen.dart';
 
 // ---------------------------------------------------------------------------
@@ -33,7 +33,7 @@ Future<void> openExternal(BuildContext context, String url) async {
 Future<void> openReader(BuildContext context, Book b, {int? page}) async {
   final s = AppScope.read(context);
   if (b.isRare && !AuthService.instance.isPro) {
-    return requirePro(context, () => openReader(context, b, page: page));
+    return requireAccess(context, b, AccessKind.rare, () => openReader(context, b, page: page));
   }
   CatalogService.instance.register(b);
   s.remember(b);
@@ -44,23 +44,6 @@ Future<void> openReader(BuildContext context, Book b, {int? page}) async {
   if (b.fmt == Fmt.web) {
     toast(context, s.t('webOnly'), icon: Icons.public_rounded);
     return openExternal(context, b.url);
-  }
-  if (b.fmt == Fmt.unknown && b.iaId != null) {
-    toast(context, s.t('checking'), icon: Icons.manage_search_rounded);
-    try {
-      final f = await ArchiveOrg.files(b.iaId!);
-      b.epubUrl = f.epub;
-      b.txtUrl = f.txt;
-      b.pdfUrl = f.pdf;
-      b.fmt = f.epub != null ? Fmt.epub : f.txt != null ? Fmt.txt : f.pdf != null ? Fmt.pdf : Fmt.web;
-      s.remember(b);
-      s.touch();
-    } catch (_) {
-      if (context.mounted) toast(context, s.t('dlFail'), icon: Icons.wifi_off_rounded);
-      return;
-    }
-    if (!context.mounted) return;
-    if (!b.inApp) return openReader(context, b, page: page);
   }
   if (page != null) {
     final total = s.prog[b.id]?.total ?? 0;
@@ -82,7 +65,14 @@ Future<void> startDownload(BuildContext context, Book b) async {
     return;
   }
   if (!AuthService.instance.isPro) {
-    return requirePro(context, () => startDownload(context, b));
+    return requireAccess(context, b, AccessKind.download, () => _download(context, b));
+  }
+  return _download(context, b);
+}
+
+Future<void> _download(BuildContext context, Book b) async {
+  final s = AppScope.read(context);
+  {
   }
   if (s.wifiOnly) {
     final c = await Connectivity().checkConnectivity();

@@ -91,6 +91,7 @@ class AppState extends ChangeNotifier {
   SearchFilters sf = SearchFilters();
   bool notifSeen = false;
   Map<String, Map<String, dynamic>> known = {}; // remote books the user touched
+  Set<String> unlocked = {}; // rare books unlocked by watching an ad
 
   // transient
   String q = '';
@@ -126,6 +127,7 @@ class AppState extends ChangeNotifier {
         wifiOnly = j['wifiOnly'] ?? false;
         sf = SearchFilters.fromJson(j['sf']);
         notifSeen = j['notifSeen'] ?? false;
+        unlocked = Set<String>.from(j['unlocked'] ?? const []);
         known = (j['known'] as Map<String, dynamic>? ?? {}).map((k, v) => MapEntry(k, Map<String, dynamic>.from(v)));
       } catch (_) {}
     } else {
@@ -177,6 +179,7 @@ class AppState extends ChangeNotifier {
             'sf': sf.toMap(),
             'notifSeen': notifSeen,
             'known': known,
+            'unlocked': unlocked.toList(),
           }));
     });
   }
@@ -320,6 +323,7 @@ class AppState extends ChangeNotifier {
     recent = [];
     stats = {};
     known = {};
+    unlocked = {};
     goal = 15;
     sf = SearchFilters();
     save();

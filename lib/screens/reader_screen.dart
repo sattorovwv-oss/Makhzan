@@ -362,11 +362,18 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
                   width: 180,
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(value: loadP, minHeight: 4, color: kAmber, backgroundColor: rp.line),
+                    child: LinearProgressIndicator(
+                        value: loadP != null && loadP! >= 0 ? loadP : null, minHeight: 4, color: kAmber, backgroundColor: rp.line),
                   ),
                 ),
                 const SizedBox(height: 14),
-                Text(s.t('loading'), style: sans(size: 13, color: rp.muted)),
+                Text(
+                    loadP == null
+                        ? s.t('loading')
+                        : loadP! >= 0
+                            ? '${s.t('loading')} ${(loadP! * 100).round()}%'
+                            : '${s.t('loading')} ${fmtBytes((-loadP!).round(), s.ui)}',
+                    style: sans(size: 13, color: rp.muted)),
               ] else ...[
                 Icon(Icons.wifi_off_rounded, color: rp.muted, size: 28),
                 const SizedBox(height: 10),

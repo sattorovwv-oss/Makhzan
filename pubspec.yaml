@@ -23,6 +23,7 @@ dependencies:
   speech_to_text: ^7.5.0
   supabase_flutter: ^2.18.3
   url_launcher: ^6.3.3
+  yandex_mobileads: ^8.7.0
 
 dev_dependencies:
   flutter_test:
@@ -31,3 +32,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/branding/logo_256.png

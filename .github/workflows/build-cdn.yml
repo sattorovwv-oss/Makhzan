@@ -1,0 +1,38 @@
+name: Build book CDN
+
+# Pre-parses the built-in catalog (tool/build_cdn.dart) into cdn/books/*.json
+# and commits missing files. jsDelivr then serves them to the app.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tool/build_cdn.dart'
+      - 'lib/data/parser.dart'
+      - 'lib/data/libru.dart'
+
+permissions:
+  contents: write
+
+jobs:
+  cdn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.5'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Build missing books
+        run: dart run tool/build_cdn.dart
+      - name: Commit new files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add cdn/books
+          if git diff --cached --quiet; then echo "Nothing new"; exit 0; fi
+          git commit -m "cdn: add pre-parsed books [skip ci]"
+          git push

@@ -2,6 +2,8 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // Yandex Mobile Ads SDK (new versions moved here from Maven Central)
+        maven { url = uri("https://ads.maven.yandex.net/") }
     }
 }
 

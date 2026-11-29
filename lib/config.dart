@@ -26,6 +26,14 @@ class AppConfig {
   /// profiles.is_pro = true (see supabase/functions/verify-purchase).
   static const verifyPurchaseFunction = 'verify-purchase';
 
+  /// Pre-parsed texts + real covers of the built-in catalog (cdn/ folder of
+  /// the GitHub repo, served worldwide by jsDelivr — fast and cached).
+  static const cdnBase = 'https://cdn.jsdelivr.net/gh/sattorovwv-oss/Makhzan@main/cdn';
+
+  /// Deep link for the browser-based Google sign-in fallback.
+  /// Add it in Supabase → Authentication → URL Configuration → Redirect URLs.
+  static const authRedirect = 'tj.makhzan.makhzan://login-callback';
+
   static bool get hasSupabase => supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
 
   /// Sent with every request to public APIs (Open Library asks for it).

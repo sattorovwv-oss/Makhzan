@@ -53,6 +53,10 @@ class AuthService extends ChangeNotifier {
       if (s.event == AuthChangeEvent.signedOut) {
         profile = null;
         notifyListeners();
+      } else if (s.event == AuthChangeEvent.signedIn && s.session != null) {
+        // Covers the browser flow too: write name / e-mail / avatar from Google.
+        final u = s.session!.user;
+        _upsertProfile(u).then((_) => refreshProfile());
       } else if (s.session != null && profile == null) {
         refreshProfile();
       }
@@ -71,13 +75,24 @@ class AuthService extends ChangeNotifier {
     busy = true;
     notifyListeners();
     try {
-      await _ensureGoogle();
       final GoogleSignInAccount account;
+      final started = DateTime.now();
       try {
+        await _ensureGoogle();
         account = await _google.authenticate(scopeHint: const ['email', 'profile']);
       } on GoogleSignInException catch (e) {
-        if (e.code == GoogleSignInExceptionCode.canceled) throw const AuthException('cancelled');
-        throw AuthException(e.code == GoogleSignInExceptionCode.clientConfigurationError ? 'config' : 'unknown', e.description);
+        // A "cancel" that comes back instantly (no account picker shown) means
+        // the Android OAuth client / SHA-1 is not set up. Configuration errors
+        // too. In both cases fall back to the browser flow, which needs neither.
+        final instant = DateTime.now().difference(started) < const Duration(seconds: 3);
+        if (e.code == GoogleSignInExceptionCode.canceled && !instant) throw const AuthException('cancelled');
+        debugPrint('Native Google sign-in unavailable (${e.code}), using browser: ${e.description}');
+        await _browserSignIn();
+        return;
+      } catch (e) {
+        debugPrint('Native Google sign-in failed, using browser: $e');
+        await _browserSignIn();
+        return;
       }
       final idToken = account.authentication.idToken;
       if (idToken == null) throw const AuthException('no_token');
@@ -103,6 +118,19 @@ class AuthService extends ChangeNotifier {
       busy = false;
       notifyListeners();
     }
+  }
+
+  /// Google sign-in in the browser (Supabase OAuth). The session comes back
+  /// through the deep link [AppConfig.authRedirect]; onAuthStateChange then
+  /// creates the profile row.
+  Future<void> _browserSignIn() async {
+    final ok = await _db.auth.signInWithOAuth(
+      OAuthProvider.google,
+      redirectTo: AppConfig.authRedirect,
+      authScreenLaunchMode: LaunchMode.externalApplication,
+      queryParams: const {'prompt': 'select_account'},
+    );
+    if (!ok) throw const AuthException('unknown', 'browser not opened');
   }
 
   /// Creates / updates the user's row. `is_pro` is never written from the

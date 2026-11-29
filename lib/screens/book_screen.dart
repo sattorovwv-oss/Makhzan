@@ -31,6 +31,17 @@ class _BookScreenState extends State<BookScreen> {
   void initState() {
     super.initState();
     chapters = BookRepo.instance.cached(widget.bookId) ?? b.local;
+    // Open Library: resolve the real file in the background so "Read" is instant.
+    final book = b;
+    if (book.fmt == Fmt.unknown && book.iaId != null) {
+      ArchiveOrg.files(book.iaId!).then((f) {
+        book.epubUrl = f.epub;
+        book.txtUrl = f.txt;
+        book.pdfUrl = f.pdf;
+        book.fmt = f.epub != null ? Fmt.epub : f.txt != null ? Fmt.txt : f.pdf != null ? Fmt.pdf : Fmt.web;
+        if (mounted) setState(() {});
+      }).catchError((_) {});
+    }
   }
 
   Future<void> _loadToc() async {
@@ -219,7 +230,7 @@ class _BookScreenState extends State<BookScreen> {
                       child: downloading
                           ? Padding(
                               padding: const EdgeInsets.all(12),
-                              child: CircularProgressIndicator(value: dlp, strokeWidth: 3, color: p.accent, backgroundColor: p.surface3),
+                              child: CircularProgressIndicator(value: dlp != null && dlp >= 0 ? dlp : null, strokeWidth: 3, color: p.accent, backgroundColor: p.surface3),
                             )
                           : Stack(alignment: Alignment.center, children: [
                               Icon(dl ? Icons.download_done_rounded : Icons.download_rounded, color: dl ? p.accent : p.text),

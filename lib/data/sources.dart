@@ -58,7 +58,7 @@ class CatalogService extends ChangeNotifier {
         notifyListeners();
       }),
       for (final e in olCollectionQueries.entries)
-        OpenLibrarySource.search(e.value, limit: 24, publicOnly: true, sort: 'rating').then((l) {
+        OpenLibrarySource.search(e.value, limit: 60, publicOnly: true, sort: 'rating').then((l) {
           if (l.isNotEmpty) olCollections[e.key] = l;
           _regAll(l);
           notifyListeners();
@@ -85,7 +85,7 @@ class CatalogService extends ChangeNotifier {
     };
     final res = await Future.wait([
       GutendexSource.byLang(lang),
-      OpenLibrarySource.search(ol, limit: 30, sort: lang == 'tg' ? null : 'rating'),
+      OpenLibrarySource.search(ol, limit: 80, publicOnly: true, sort: lang == 'tg' ? null : 'rating'),
     ]);
     final l = dedupe([...res[0], ...res[1]]);
     _regAll(l);
@@ -101,7 +101,7 @@ class CatalogService extends ChangeNotifier {
     final res = await Future.wait([
       SupabaseSource.search(q),
       GutendexSource.search(q, lang: lang),
-      OpenLibrarySource.search(q, limit: 30, lang: lang),
+      OpenLibrarySource.search(q, limit: 80, lang: lang, publicOnly: true),
     ]);
     final out = dedupe([...res[0], ...res[1], ...res[2]]);
     _regAll(out);

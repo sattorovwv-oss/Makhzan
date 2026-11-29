@@ -1,3 +1,4 @@
+import '../config.dart';
 import 'models.dart';
 
 // Built-in catalog: the most-read, highest-rated classics that are in the
@@ -50,7 +51,48 @@ Book _b(
       desc: {'ru': ru, 'tg': tg, 'en': en},
       featured: featured,
       local: local,
+      coverUrl: _olCovers[id] != null
+          ? 'https://covers.openlibrary.org/b/id/${_olCovers[id]}-L.jpg'
+          : '${AppConfig.cdnBase}/covers/$id.jpg',
     );
+
+/// Open Library cover IDs (modern editions). Books not listed here use the
+/// Wikipedia artwork mirrored in cdn/covers (Persian miniatures etc.).
+const Map<String, int> _olCovers = {
+  'alice': 10527843,
+  'art_of_war': 4849549,
+  'captain_daughter': 14934686,
+  'cherry': 14550522,
+  'crime': 13116014,
+  'dead_souls': 7496125,
+  'dorian': 14314858,
+  'dracula': 12216503,
+  'fathers_sons': 11149397,
+  'frankenstein': 12356249,
+  'gatsby': 10590366,
+  'gulistan': 5825986,
+  'hero': 8910936,
+  'idiot': 10249475,
+  'ivan_ilyich': 11616112,
+  'jane_eyre': 8235363,
+  'karamazov': 11263774,
+  'lady_dog': 12749981,
+  'little_women': 8775559,
+  'meditations': 211529,
+  'metamorphosis': 6889547,
+  'miserables': 12721865,
+  'monte_cristo': 8851690,
+  'onegin': 11365660,
+  'overcoat': 1825511,
+  'pride': 14348537,
+  'prince': 12726168,
+  'sherlock': 6717853,
+  'treasure': 13859660,
+  'underground': 6908257,
+  'war_peace': 12621906,
+  'white_nights': 8221238,
+  'wuthering': 12818862,
+};
 
 final List<Book> curatedBooks = [
   // ------------------------------------------------------------ Russian
